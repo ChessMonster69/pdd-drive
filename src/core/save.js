@@ -32,7 +32,13 @@ function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return structuredClone(DEFAULT);
-    const s = JSON.parse(raw);
+    return normalize(JSON.parse(raw));
+  } catch {
+    return structuredClone(DEFAULT);
+  }
+}
+
+function normalize(s) {
     return {
       ...structuredClone(DEFAULT),
       ...s,
@@ -42,9 +48,12 @@ function load() {
       exam: { ...DEFAULT.exam, ...s.exam },
       freeride: { ...DEFAULT.freeride, ...s.freeride },
     };
-  } catch {
-    return structuredClone(DEFAULT);
-  }
+}
+
+// всё, что переезжает вместе с аккаунтом; настройки графики и звука остаются у каждого устройства свои
+export function progressOf(data) {
+  const { settings, ...rest } = normalize(data);
+  return JSON.stringify(rest);
 }
 
 export function save() {
@@ -82,6 +91,14 @@ export const store = {
     save();
     return true;
   },
+  // прогресс из аккаунта
+  replace(json) {
+    const settings = state.settings;
+    state = { ...normalize(JSON.parse(json)), settings };
+    save();
+  },
+  progress: () => progressOf(state),
+  blank: () => progressOf({}),
   reset() {
     state = structuredClone(DEFAULT);
     save();

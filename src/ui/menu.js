@@ -8,6 +8,7 @@ import { TOPICS } from '../data/curriculum.js';
 import { carById } from '../data/cars.js';
 import { characterImage } from '../data/characters.js';
 import { flagIcon } from '../data/flags.js';
+import { accountButton, accountCard } from './account.js';
 
 const ICON = {
   race: '<svg viewBox="0 0 48 48"><path d="M8 4h4v40H8zM14 6h26v24H14z"/><path class="cut" d="M14 6h6.5v6H14zM27 6h6.5v6H27zM20.5 12H27v6h-6.5zM33.5 12H40v6h-6.5zM14 18h6.5v6H14zM27 18h6.5v6H27zM20.5 24H27v6h-6.5zM33.5 24H40v6h-6.5z"/></svg>',
@@ -61,6 +62,7 @@ registerScreen('menu', () => {
   np.onclick = () => music.next();
   node.onCleanup(music.onTrack(song));
   const top = node.querySelector('.menu-top');
+  top.prepend(accountButton(node));
   top.appendChild(coinsBadge());
   for (const b of node.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go);
   return node;
@@ -122,6 +124,7 @@ registerScreen('settings', () => {
     </div>
   </div>`);
   node.appendChild(body);
+  body.prepend(accountCard(node));
   for (const seg of body.querySelectorAll('.seg')) {
     const key = seg.dataset.key;
     const mark = () => seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', String(st[key]) === b.dataset.v));

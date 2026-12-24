@@ -18,6 +18,7 @@ import { joinByCode } from './ui/race.js';
 import './ui/characters.js';
 import './ui/tuning.js';
 import { music } from './core/music.js';
+import { initCloud } from './core/cloud.js';
 
 function boot() {
   const canvas = document.getElementById('scene');
@@ -48,6 +49,11 @@ function boot() {
   music.play('menu');
   home();
   document.getElementById('boot')?.remove();
+
+  // прогресс из аккаунта приходит чуть позже: перерисовываем меню, если игрок в нём
+  initCloud(() => {
+    if (!app.session && ['menu', 'settings', 'topics', 'garage'].includes(app.current?.name)) go(app.current.name, app.current.params, { replace: true });
+  });
 
   // ссылка-приглашение: …#lobby=КОД
   const invite = /^#lobby=([A-Za-z0-9]+)$/.exec(location.hash);
