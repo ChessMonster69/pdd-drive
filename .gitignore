@@ -1,0 +1,7 @@
+node_modules
+dist
+.cache
+*.log
+# черновики и скачанные архивы с моделями не публикуем
+godot
+models-src
