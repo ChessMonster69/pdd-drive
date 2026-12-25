@@ -311,5 +311,6 @@ export class Engine {
     // без постобработки (низкое качество) — рисуем сразу на экран, это заметно быстрее
     if (!this.Q.bloom && !this.Q.samples) this.renderer.render(this.activeScene || this.scene, this.activeCamera || this.camera);
     else this.composer.render();
+    this.overlay?.(this.renderer); // окошки с экипажем в заезде вдвоём
   }
 }

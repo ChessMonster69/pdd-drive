@@ -94,8 +94,8 @@ export async function createFigure(charId, anim, shadows = true) {
   return { root, mixer, play, emote };
 }
 
-// Вырезаем руку из общей модели тела и направляем её вдоль +Z от плеча
-function armGeometry(body, boneName) {
+// Вырезаем руку или ногу из общей модели тела и направляем её вдоль +Z от плеча или бедра
+export function limbGeometry(body, boneName) {
   const { bones, boneInverses } = body.skeleton;
   const bi = bones.findIndex((b) => b.name === boneName);
   const src = body.geometry, si = src.attributes.skinIndex, sw = src.attributes.skinWeight;
@@ -115,6 +115,11 @@ function armGeometry(body, boneName) {
   g.applyMatrix4(boneInverses[bi]); // начало координат — плечевой сустав
   const p = g.attributes.position;
   let far = 0;
+  if (boneName.startsWith('leg')) { // нога смотрит вниз, носок — вперёд
+    for (const i of out) far = Math.min(far, p.getY(i));
+    g.rotateX(-Math.PI / 2);
+    return { g, len: -far || 0.28 };
+  }
   for (const i of out) if (Math.abs(p.getX(i)) > Math.abs(far)) far = p.getX(i);
   g.rotateY(far > 0 ? -Math.PI / 2 : Math.PI / 2);
   return { g, len: Math.abs(far) || 0.28 };
@@ -142,7 +147,7 @@ export class Driver {
     this.armList = [];
     if (vis.steeringWheel) {
       for (const [bone, side] of [['arm-left', 1], ['arm-right', -1]]) {
-        const { g, len } = armGeometry(body, bone);
+        const { g, len } = limbGeometry(body, bone);
         const mesh = new THREE.Mesh(g, body.material);
         mesh.frustumCulled = false;
         this.arms.add(mesh);
@@ -183,6 +188,16 @@ export class Driver {
     freeFigure(this.root);
     for (const a of this.armList) a.mesh.geometry.dispose();
   }
+}
+
+// Второй человек в машине: сидит справа от водителя
+export async function mountMate(vis, charId, shadows = true) {
+  const fig = await createFigure(charId, 'sit', shadows);
+  const mate = new Driver({ seat: { ...vis.seat, x: -vis.seat.x }, body: vis.body }, fig);
+  const update = vis.update.bind(vis), dispose = vis.dispose.bind(vis);
+  vis.update = (dt, st) => { update(dt, st); mate.update(dt); };
+  vis.dispose = () => { mate.dispose(); dispose(); };
+  return mate;
 }
 
 export async function mountDriver(vis, charId, shadows = true) {

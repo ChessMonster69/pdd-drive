@@ -3,6 +3,7 @@ import { el, esc } from '../core/utils.js';
 import { store } from '../core/save.js';
 import { sfx, initAudio } from '../core/audio.js';
 import { music } from '../core/music.js';
+import { icon } from './icons.js';
 
 export const app = {
   root: null,
@@ -97,7 +98,7 @@ export function coinsBadge() {
 
 export function topbar(title, { backTo = true, extra = '' } = {}) {
   const t = el(`<div class="topbar">
-    ${backTo ? '<button class="btn-icon back" title="Назад">←</button>' : '<div class="logo-mini">ПДД<span>Драйв</span></div>'}
+    ${backTo ? `<button class="btn-icon back" title="Назад">${icon('back')}</button>` : '<div class="logo-mini">ПДД<span>Драйв</span></div>'}
     <div class="topbar-title">${esc(title || '')}</div>
     <div class="topbar-right">${extra}</div>
   </div>`);
@@ -152,8 +153,12 @@ export function modal(html, buttons = []) {
   });
 }
 
+// машинка наматывает круги вокруг конуса; разметка одна — та же, что на первой загрузке в index.html
+const DRIFT = document.querySelector('#boot .drift').outerHTML;
+export const loader = () => DRIFT;
+
 export function loadingOverlay(text = 'Загрузка…') {
-  const o = el(`<div class="loading"><div class="loading-card glass"><div class="spinner"></div><div class="loading-text">${esc(text)}</div></div></div>`);
+  const o = el(`<div class="loading">${DRIFT}<div class="loading-text">${esc(text)}</div></div>`);
   document.body.appendChild(o);
   return {
     set: (t) => (o.querySelector('.loading-text').textContent = t),

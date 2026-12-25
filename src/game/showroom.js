@@ -92,7 +92,7 @@ export class Showroom {
       freeFigure(this.pal.root);
     }
     fig.root.scale.setScalar(2.25);
-    fig.root.position.set(-2.7, 0, 2.5);
+    fig.root.position.set(-1.75, 0, 2.3); // между кнопками и машиной
     fig.root.rotation.y = 0.55;
     this.guests.add(fig.root);
     this.pal = fig;

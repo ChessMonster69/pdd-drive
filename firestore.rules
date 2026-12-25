@@ -1,13 +1,73 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // каждый видит и меняет только своё сохранение, остальное закрыто
+    function signed() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function link(id) { return /databases/$(database)/documents/links/$(id); }
+
+    // сохранение: каждый видит и меняет только своё
     match /users/{uid} {
-      allow read, delete: if request.auth != null && request.auth.uid == uid;
-      allow create, update: if request.auth != null && request.auth.uid == uid
+      allow read, delete: if signed() && me() == uid;
+      allow create, update: if signed() && me() == uid
         && request.resource.data.keys().hasOnly(['data', 'updated'])
         && request.resource.data.data is string
         && request.resource.data.data.size() < 100000;
+    }
+
+    // карточка игрока для друзей: ник, персонаж, флаг. Список всех игроков получить нельзя
+    match /profiles/{uid} {
+      allow get: if signed();
+      allow delete: if signed() && me() == uid;
+      allow create, update: if signed() && me() == uid
+        && request.resource.data.keys().hasOnly(['name', 'char', 'flag', 'code'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 16
+        && request.resource.data.char is string && request.resource.data.char.size() <= 24
+        && (request.resource.data.flag == null || (request.resource.data.flag is string && request.resource.data.flag.size() <= 8))
+        && request.resource.data.code is string
+        && getAfter(/databases/$(database)/documents/codes/$(request.resource.data.code)).data.uid == me();
+    }
+
+    // код друга -> чей он
+    match /codes/{code} {
+      allow get: if signed();
+      allow create: if signed() && code.matches('^[A-Z0-9]{8}$')
+        && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == me();
+      allow delete: if signed() && resource.data.uid == me();
+    }
+
+    // дружба двоих: читают и меняют только они
+    match /links/{id} {
+      allow read, delete: if signed() && me() in resource.data.users;
+      allow create: if signed()
+        && request.resource.data.keys().hasOnly(['users', 'from', 'ok', 'last', 'lastFrom', 'lastAt'])
+        && request.resource.data.users is list && request.resource.data.users.size() == 2
+        && request.resource.data.users[0] < request.resource.data.users[1]
+        && id == request.resource.data.users[0] + '_' + request.resource.data.users[1]
+        && me() in request.resource.data.users
+        && request.resource.data.from == me() && request.resource.data.ok == false
+        && request.resource.data.last == '' && request.resource.data.lastFrom == ''
+        && request.resource.data.lastAt == request.time;
+      allow update: if signed() && me() in resource.data.users && (
+        // принять заявку может только тот, кому она пришла
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ok'])
+          && request.resource.data.ok == true && resource.data.from != me())
+        // новое сообщение: только между друзьями и не чаще раза в секунду
+        || (resource.data.ok == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['last', 'lastFrom', 'lastAt'])
+          && request.resource.data.last is string && request.resource.data.last.size() <= 300
+          && request.resource.data.lastFrom == me() && request.resource.data.lastAt == request.time
+          && request.time > resource.data.lastAt + duration.value(1, 's')));
+
+      match /messages/{message} {
+        allow read, delete: if signed() && me() in get(link(id)).data.users;
+        allow create: if signed()
+          && me() in get(link(id)).data.users && get(link(id)).data.ok == true
+          && getAfter(link(id)).data.lastAt == request.time
+          && request.resource.data.keys().hasOnly(['from', 'text', 'at'])
+          && request.resource.data.from == me() && request.resource.data.at == request.time
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 300;
+      }
     }
   }
 }

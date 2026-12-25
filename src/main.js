@@ -7,7 +7,8 @@ import { Input } from './game/input.js';
 import { Showroom } from './game/showroom.js';
 import { store } from './core/save.js';
 import { setVolume } from './core/audio.js';
-import { app, home, go } from './ui/app.js';
+import { app, home, go, toast } from './ui/app.js';
+import { esc } from './core/utils.js';
 import './ui/menu.js';
 import './ui/topics.js';
 import './ui/quiz.js';
@@ -16,6 +17,8 @@ import './ui/garage.js';
 import './ui/drive.js';
 import { joinByCode } from './ui/race.js';
 import './ui/characters.js';
+import './ui/tasks.js';
+import { count, tasksHook } from './core/tasks.js';
 import './ui/tuning.js';
 import { music } from './core/music.js';
 import { initCloud } from './core/cloud.js';
@@ -52,7 +55,7 @@ function boot() {
 
   // прогресс из аккаунта приходит чуть позже: перерисовываем меню, если игрок в нём
   initCloud(() => {
-    if (!app.session && ['menu', 'settings', 'topics', 'garage'].includes(app.current?.name)) go(app.current.name, app.current.params, { replace: true });
+    if (!app.session && ['menu', 'settings', 'topics', 'garage', 'tasks', 'stats'].includes(app.current?.name)) go(app.current.name, app.current.params, { replace: true });
   });
 
   // ссылка-приглашение: …#lobby=КОД
@@ -63,6 +66,18 @@ function boot() {
     joinByCode(invite[1]);
   }
 
+  tasksHook.done = (t) => toast(`Задание выполнено: ${esc(t.t)}. Награда ждёт в меню`, 'coin', 4500);
+
+  // пройденный путь для статистики: записываем кусками и при выходе из заезда
+  let metres = 0;
+  const drive = (s, dt) => {
+    if (s && !s.paused && !s.ended && s.state !== 'wait' && s.state !== 'done') metres += Math.abs((s.me?.shown || s.veh)?.speed || 0) * dt;
+    if (metres > (s ? 500 : 0)) {
+      count('m', Math.round(metres));
+      metres = 0;
+    }
+  };
+
   let last = performance.now();
   let fpsT = 0, frames = 0, slowWindows = 0;
   const loop = (now) => {
@@ -72,6 +87,7 @@ function boot() {
     const input = app.input;
     input.update(dt);
     const s = app.session;
+    drive(s, dt);
     if (s) {
       if (s.paused) {
         if (input.consume('pause')) s.togglePause(false);

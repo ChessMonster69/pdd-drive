@@ -3,6 +3,7 @@ import { el, esc, formatTime } from '../core/utils.js';
 import { store } from '../core/save.js';
 import { initAudio } from '../core/audio.js';
 import { CITIES, loadMap } from '../core/data.js';
+import { count } from '../core/tasks.js';
 import { app, registerScreen, go, screen, topbar, reward, loadingOverlay, bindSounds, toast, home } from './app.js';
 import { topicById, REWARDS } from '../data/curriculum.js';
 import { carById } from '../data/cars.js';
@@ -234,7 +235,10 @@ function finishSession(session, opts, res) {
   const factor = prog.practicePassed ? REWARDS.repeatFactor : 1;
   const coins = res.passed ? Math.round(res.score * 2 * factor) : 0;
   prog.practiceBest = Math.max(prog.practiceBest || 0, res.score);
-  if (res.passed) prog.practicePassed = true;
+  if (res.passed) {
+    prog.practicePassed = true;
+    count('practice');
+  }
   store.save();
   if (coins) reward(coins, 'за практику');
   app.history = [{ name: 'menu', params: {} }, { name: 'topics', params: {} }, { name: 'topic', params: { id } }];

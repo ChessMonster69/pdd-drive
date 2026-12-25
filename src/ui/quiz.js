@@ -1,9 +1,10 @@
 // Тесты по темам и экзамен по билетам ГИБДД
 import { el, esc, shuffle, formatTime } from '../core/utils.js';
 import { store } from '../core/save.js';
+import { count } from '../core/tasks.js';
 import { sfx } from '../core/audio.js';
 import { loadQuestions } from '../core/data.js';
-import { registerScreen, go, screen, topbar, reward, modal, bindSounds } from './app.js';
+import { registerScreen, go, screen, topbar, reward, modal, bindSounds, loader } from './app.js';
 import { topicById, REWARDS, TOPICS } from '../data/curriculum.js';
 
 function questionView(q, { index, total, onAnswer, onNext, label = '' }) {
@@ -50,7 +51,7 @@ function questionView(q, { index, total, onAnswer, onNext, label = '' }) {
 registerScreen('quiz', ({ id }) => {
   const t = topicById(id);
   const node = screen('quiz-screen', [topbar(`Тест: ${t.title}`, { backTo: () => go('topic', { id }, { replace: true }) })]);
-  const body = el(`<div class="content narrow"><div class="quiz-bar"><div></div></div><div class="quiz-slot"><div class="spinner"></div></div></div>`);
+  const body = el(`<div class="content narrow"><div class="quiz-bar"><div></div></div><div class="quiz-slot">${loader()}</div></div>`);
   node.appendChild(body);
   let keyHandler = null;
   const onKey = (e) => keyHandler?.(e);
@@ -96,6 +97,8 @@ registerScreen('quiz', ({ id }) => {
       store.save();
       let coins = Math.round(correct * REWARDS.testCorrect * factor);
       if (firstPass) coins += REWARDS.testPass;
+      if (correct) count('answers', correct);
+      if (passed) count('tests');
       if (coins) reward(coins, passed ? 'за тест' : 'за верные ответы');
       passed ? sfx.success() : sfx.fail();
       const idx = TOPICS.findIndex((x) => x.id === id);

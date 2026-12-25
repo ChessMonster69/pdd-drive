@@ -7,15 +7,15 @@ import { app, registerScreen, go, screen, topbar, coinsBadge, modal, toast } fro
 import { TOPICS } from '../data/curriculum.js';
 import { carById } from '../data/cars.js';
 import { characterImage } from '../data/characters.js';
-import { flagIcon } from '../data/flags.js';
+import { flagIcon, flagName } from '../data/flags.js';
+import { randomNick } from '../data/nicks.js';
+import { cleanName } from '../core/names.js';
+import { readyCount } from '../core/tasks.js';
+import { icon } from './icons.js';
+import { dailyPanel } from './tasks.js';
+import { openFriends, mailBadge } from './friends.js';
+import { pickFlag } from './flags.js';
 import { accountButton, accountCard } from './account.js';
-
-const ICON = {
-  race: '<svg viewBox="0 0 48 48"><path d="M8 4h4v40H8zM14 6h26v24H14z"/><path class="cut" d="M14 6h6.5v6H14zM27 6h6.5v6H27zM20.5 12H27v6h-6.5zM33.5 12H40v6h-6.5zM14 18h6.5v6H14zM27 18h6.5v6H27zM20.5 24H27v6h-6.5zM33.5 24H40v6h-6.5z"/></svg>',
-  topics: '<svg viewBox="0 0 48 48"><path d="M4 9c8-3 14-2 18 2v30c-4-4-10-5-18-2zM44 9c-8-3-14-2-18 2v30c4-4 10-5 18-2z"/></svg>',
-  freeride: '<svg viewBox="0 0 48 48"><path d="M18 5h12l13 39H5z"/><path class="cut" d="M22.5 9h3l.4 6h-3.8zM21.7 20h4.6l.5 8h-5.6zM20.9 33h6.2l.6 9h-7.4z"/></svg>',
-  exam: '<svg viewBox="0 0 48 48"><path d="M8 4h32v40H8z"/><path class="cut" d="m14 15 3-3 3 3 6-6 3 3-9 9zM14 29l3-3 3 3 6-6 3 3-9 9zM14 38h20v3H14z"/></svg>',
-};
 
 function overallProgress() {
   let done = 0;
@@ -27,43 +27,83 @@ function overallProgress() {
   return done / (TOPICS.length * 3);
 }
 
+// ник, персонаж и флаг: меняются прямо в меню
+function profilePlate(node) {
+  const s = store.s;
+  if (!s.race.name) {
+    s.race.name = randomNick();
+    store.save();
+  }
+  const p = el(`<div class="plate glass">
+    <button class="plate-face" data-face title="Сменить персонажа"><img src="${characterImage(s.character)}" alt="Ваш персонаж"></button>
+    <div class="plate-mid"><label class="plate-name"><input maxlength="16" value="${esc(s.race.name)}" aria-label="Никнейм" title="Нажмите, чтобы сменить никнейм" spellcheck="false" autocomplete="off">${icon('pencil')}</label>
+      <div class="plate-row"><button data-flag title="${esc(flagName(s.flag))}: сменить флаг">${flagIcon(s.flag) || '<i class="flag none"></i>'}Флаг</button><button data-dice title="Придумать никнейм за меня">${icon('dice')}Другой ник</button></div></div></div>`);
+  const inp = p.querySelector('input');
+  const keep = (v) => {
+    s.race.name = inp.value = cleanName(v);
+    store.save();
+  };
+  inp.onfocus = () => inp.select();
+  inp.onkeydown = (e) => { // со скобками: если вернуть false, браузер не введёт символ
+    if (e.key === 'Enter') inp.blur();
+  };
+  inp.onblur = () => inp.value !== s.race.name && keep(inp.value);
+  p.querySelector('[data-face]').onclick = () => go('characters');
+  p.querySelector('[data-dice]').onclick = () => keep(randomNick());
+  p.querySelector('[data-flag]').onclick = () => pickFlag(s.flag, (f) => {
+    s.flag = f;
+    store.save();
+    go('menu', {}, { replace: true });
+  });
+  const wrap = el('<div class="plate-wrap"></div>');
+  wrap.append(p, accountButton(node));
+  return wrap;
+}
+
 registerScreen('menu', () => {
   app.showroom.activate();
-  app.showroom.offsetX = window.innerWidth > 900 ? 0.45 : 0;
+  app.showroom.offsetX = window.innerWidth > 900 ? -0.45 : 0;
   const s = store.s;
   const car = carById(s.cars.selected);
   app.showroom.setCar(car.id, s.cars.colors[car.id] || '#d8342c');
-  const prog = overallProgress();
-  const next = TOPICS.find((t) => !store.s.topics[t.id]?.testPassed) || TOPICS[TOPICS.length - 1];
+  const prog = Math.round(overallProgress() * 100);
+  const next = TOPICS.find((t) => !s.topics[t.id]?.testPassed) || TOPICS[TOPICS.length - 1];
+  const item = (id, ico, name) => `<button class="mbtn" data-go="${id}">${icon(ico)}<b>${name}</b></button>`;
   const node = screen('menu-screen', [
-    el(`<div class="menu-top"><button class="me" data-go="characters" title="Сменить персонажа"><img src="${characterImage(s.character)}" alt=""><span>${s.flag ? flagIcon(s.flag) : ''}<b>${esc(s.race?.name || 'Игрок')}</b></span></button></div>`),
-    el(`<div class="hero"><div class="logo"><span class="logo-a">ПДД</span><span class="logo-b">ДРАЙВ</span></div><div class="hero-arrows"></div></div>`),
-    el(`<div class="menu-panel">
-      <nav class="board">
-        <button data-go="race">${ICON.race}<b>Гонки</b><small>5 карт, день и ночь, друзья и боты</small></button>
-        <button data-go="topics">${ICON.topics}<b>Обучение</b><small>теория, тесты, практика</small></button>
-        <button data-go="freeride">${ICON.freeride}<b>Свободная езда</b><small>Москва и Чебоксары</small></button>
-        <button data-go="exam">${ICON.exam}<b>Экзамен</b><small>20 вопросов как в ГИБДД</small></button>
-      </nav>
-      <div class="menu-row">
-        <button class="btn" data-go="garage">Гараж</button><button class="btn" data-go="tuning">Тюнинг</button><button class="btn" data-go="characters">Персонаж</button><button class="btn" data-go="settings">Настройки</button>
-      </div>
-      <div class="menu-progress glass">
-        <div class="mp-row"><span>Пройдено правил</span><b>${Math.round(prog * 100)}%</b></div>
-        <div class="bar"><div style="width:${prog * 100}%"></div></div>
-        <div class="mp-next">Дальше: <b>${esc(next.title)}</b></div>
-      </div>
-    </div>`),
+    el('<div class="menu-top"><div class="menu-tools"></div></div>'),
+    el(`<nav class="menu-nav">
+      <button class="mbtn play" data-go="race">${icon('flag')}<b>Играть</b>${icon('next')}</button>
+      <button class="mbtn learn" data-go="topics">${icon('book')}<b>Учить ПДД</b>${icon('next')}</button>
+      ${item('garage', 'garage', 'Гараж')}${item('tuning', 'tune', 'Тюнинг')}${item('tasks', 'star', 'Задания')}${item('stats', 'stats', 'Статистика')}
+      <button class="mbtn" data-friends>${icon('friends')}<b>Друзья</b></button>
+    </nav>`),
+    el('<div class="menu-right"></div>'),
     el('<button class="now-play" title="Другая музыка"></button>'),
   ]);
+  node.querySelector('.menu-top').prepend(profilePlate(node));
+  const tools = node.querySelector('.menu-tools');
+  tools.append(coinsBadge(), el(`<button class="btn-icon" data-friends title="Сообщения друзей">${icon('mail')}</button>`), el(`<button class="btn-icon" data-go="settings" title="Настройки">${icon('gear')}</button>`));
+
+  const star = node.querySelector('[data-go="tasks"]');
+  const stars = () => {
+    star.querySelector('.badge')?.remove();
+    const n = readyCount();
+    if (n) star.appendChild(el(`<i class="badge">${n}</i>`));
+  };
+  stars();
+  const right = node.querySelector('.menu-right');
+  right.append(dailyPanel(stars), el(`<section class="study glass"><header><b>Правила</b><span>пройдено ${prog}%</span></header><div class="task-bar"><i style="width:${prog}%"></i></div>
+    <p>Дальше: <b>${esc(next.title)}</b></p><div class="study-row"><button class="btn btn-primary" data-next>Продолжить</button><button class="btn" data-go="exam">${icon('exam')}Экзамен</button></div></section>`));
+  right.querySelector('[data-next]').onclick = () => go('topic', { id: next.id });
+
   const np = node.querySelector('.now-play');
   const song = () => (np.innerHTML = music.now ? `<i></i><b>${esc(music.now.name)}</b><small>${esc(music.now.by)}</small>` : '');
   song();
   np.onclick = () => music.next();
   node.onCleanup(music.onTrack(song));
-  const top = node.querySelector('.menu-top');
-  top.prepend(accountButton(node));
-  top.appendChild(coinsBadge());
+  const fr = [...node.querySelectorAll('[data-friends]')];
+  fr.forEach((b) => (b.onclick = openFriends));
+  mailBadge(node, fr);
   for (const b of node.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go);
   return node;
 });

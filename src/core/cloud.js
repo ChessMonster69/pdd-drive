@@ -15,10 +15,12 @@ const meta = {
   write: (v) => localStorage.setItem(META, JSON.stringify(v)),
 };
 
+export const beforeDelete = []; // что ещё стереть вместе с аккаунтом
 export const cloud = { ready: false, user: null, error: null };
 const listeners = new Set();
 let fb = null, onApply = () => {}, queue = Promise.resolve(), timer = 0;
 const emit = () => listeners.forEach((f) => f(cloud));
+export const firebase = () => fb;
 export const onCloud = (f) => {
   listeners.add(f);
   return () => listeners.delete(f);
@@ -110,6 +112,7 @@ export async function deleteAccount() {
   clearTimeout(timer);
   timer = 0;
   await queue;
+  for (const f of beforeDelete) await f();
   await fb.deleteDoc(fb.doc(fb.db, 'users', user.uid));
   await fb.deleteUser(user);
   localStorage.removeItem(META);

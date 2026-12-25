@@ -25,6 +25,12 @@ export function merge(localJson, remoteJson) {
   for (const [k, v] of Object.entries(b.race.best || {})) best[k] = best[k] == null ? v : Math.min(best[k], v);
   out.race.best = best;
   out.exam = { attempts: max(a.exam.attempts, b.exam.attempts), passed: max(a.exam.passed, b.exam.passed), best: max(a.exam.best, b.exam.best) };
+  out.stats = {};
+  for (const k of union(Object.keys(a.stats || {}), Object.keys(b.stats || {}))) out.stats[k] = max(a.stats?.[k], b.stats?.[k]);
+  out.goals = union(a.goals, b.goals);
+  // задания: важнее более поздний день; за один и тот же день награду дважды не даём
+  const d = a.daily || { day: '' }, e = b.daily || { day: '' };
+  out.daily = d.day === e.day ? { day: d.day, base: { ...out.stats, ...(rich.daily?.base || {}) }, got: union(d.got, e.got) } : d.day > e.day ? d : e;
   out.freeride = { distance: max(a.freeride.distance, b.freeride.distance) };
   return JSON.stringify(out);
 }

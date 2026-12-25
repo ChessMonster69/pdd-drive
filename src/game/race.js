@@ -13,6 +13,7 @@ import { mapById } from '../data/maps.js';
 import { tunedSpec } from '../data/tuning.js';
 import { raceCarById } from '../data/raceCars.js';
 import { store } from '../core/save.js';
+import { count } from '../core/tasks.js';
 import { el, esc, wrapAngle } from '../core/utils.js';
 import { sfx, startEngine, stopEngine, updateEngine, horn, initAudio, crowd, stopCrowd, boom } from '../core/audio.js';
 import { music } from '../core/music.js';
@@ -24,8 +25,8 @@ const IDLE = { steer: 0, throttle: 0, brake: 0, handbrake: false, lookback: fals
 const EQUAL = { maxSpeed: 250, accel100: 4.5, handling: 0.95, brake: 0.95 }; // «Равные машины»
 const INTRO = 5.8; // облёт трассы перед первым стартом, с
 const WAIT_LOAD = 30; // сколько секунд ждать загрузки друзей
-const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
-const r2 = (v) => Math.round(v * 100) / 100;
+export const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
+export const r2 = (v) => Math.round(v * 100) / 100;
 
 export class Race {
   // opts: { onLobby, onLeave }
@@ -520,6 +521,8 @@ export class Race {
     }
     if (!this.isHost) this.room.net?.send({ t: 'fin', time, best });
     this.setResult(this.me, time, best);
+    count('races');
+    if (this.cars.length > 1 && this.standings()[0].mine) count('wins');
     this.auto = new BotDriver(this.runner, 'easy', 2);
     this.spin = 0;
     this.cheer = 1;
@@ -609,7 +612,7 @@ export class Race {
 }
 
 // ник над машиной
-function nameTag(name, color, flag) {
+export function nameTag(name, color, flag) {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 96;

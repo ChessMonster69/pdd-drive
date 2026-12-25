@@ -9,7 +9,10 @@ const DEFAULT = {
   character: 'male-f',
   flag: null, // код флага из data/flags.js
   tuning: {}, // id машины -> data/tuning.js
-  race: { car: 'k-race', colors: {}, place: 'zandvoort', time: 'sunset', mode: 'race', laps: 3, level: 'normal', equal: false, name: '', best: {} },
+  race: { car: 'k-race', duoCar: 'suv', roles: 'pick', colors: {}, place: 'zandvoort', time: 'sunset', mode: 'race', laps: 3, level: 'normal', equal: false, name: '', best: {} },
+  stats: {}, // races, wins, bridges, m (метры), answers, tests, practice
+  daily: { day: '', base: {}, got: [] }, // задания дня, см. core/tasks.js
+  goals: [], // за какие цели награда уже взята
   exam: { attempts: 0, passed: 0, best: null },
   freeride: { distance: 0 },
   settings: {

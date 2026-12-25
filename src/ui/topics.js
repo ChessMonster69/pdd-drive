@@ -4,6 +4,7 @@ import { store } from '../core/save.js';
 import { loadSigns, loadMarkup, loadQuestions } from '../core/data.js';
 import { registerScreen, go, screen, topbar, reward, back } from './app.js';
 import { TOPICS, topicById, REWARDS } from '../data/curriculum.js';
+import { icon } from './icons.js';
 
 export function isUnlocked(i) {
   if (store.s.settings.unlockAll || i === 0) return true;
@@ -22,10 +23,11 @@ registerScreen('topics', () => {
   const wrap = el(`<div class="content">
     <div class="topics-head">
       <div><h2>Темы ПДД</h2><p class="muted">Изучайте по порядку: <b>теория</b> → <b>тест</b> из реального экзамена → <b>практика</b> в городе. Пройденный тест открывает следующую тему.</p></div>
-      <div class="topics-count glass"><b>${done}</b> / ${total}<small>тем сдано</small></div>
+      <button class="btn btn-lg" data-exam>${icon('exam')}Экзамен</button><div class="topics-count glass"><b>${done}</b> / ${total}<small>тем сдано</small></div>
     </div>
     <div class="topics-grid"></div>
   </div>`);
+  wrap.querySelector('[data-exam]').onclick = () => go('exam');
   const grid = wrap.querySelector('.topics-grid');
   TOPICS.forEach((t, i) => {
     const st = stepState(t);

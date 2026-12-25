@@ -4,7 +4,7 @@ import { clamp, damp } from '../core/utils.js';
 const KEYMAP = {
   KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  Space: 'handbrake', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyH: 'horn', KeyV: 'lookback',
+  Space: 'handbrake', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyH: 'horn', KeyV: 'lookback', KeyF: 'stop',
 };
 const ACTIONS = {
   KeyC: 'camera', KeyQ: 'turnL', KeyE: 'turnR', KeyX: 'hazard', KeyL: 'lights', KeyK: 'highbeam',
@@ -92,12 +92,14 @@ export class Input {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const pad = pads && [...pads].find((p) => p && p.connected);
     let padSteer = null;
+    this.pad = null; // геймпад для заезда вдвоём: руль и педали по отдельности
     if (pad) {
       const ax = pad.axes[0] || 0;
       if (Math.abs(ax) > 0.12) padSteer = -ax;
       const rt = pad.buttons[7]?.value || 0, lt = pad.buttons[6]?.value || 0;
       thr = Math.max(thr, rt);
       brk = Math.max(brk, lt);
+      this.pad = { steer: padSteer || 0, gas: rt, stop: lt, back: pad.buttons[0]?.pressed ? 1 : 0 };
       if (pad.buttons[0]?.pressed) hb = true;
       if (pad.buttons[2]?.pressed) horn = true;
       const map = { 3: 'camera', 4: 'turnL', 5: 'turnR', 1: 'lights', 9: 'pause', 8: 'hazard', 12: 'seatbelt', 13: 'parking', 14: 'triangle', 15: 'highbeam' };

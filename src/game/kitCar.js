@@ -4,6 +4,8 @@ import { loadKit } from './kit.js';
 import { CarVisual } from './carModel.js';
 import { mountDriver } from './driver.js';
 import { shadowBlobTexture } from './textures.js';
+import { buildCabin } from './cabin.js';
+import { softSun } from './glare.js';
 import { measure, applyTune, removeTune } from './tuning.js';
 import { cleanTune } from '../data/tuning.js';
 
@@ -11,7 +13,7 @@ const WINDOW = '1,3'; // ячейка палитры, которой у Kenney �
 let glass = null, dark = null, rubber = null, blobMat = null;
 
 function materials() {
-  glass ||= new THREE.MeshPhysicalMaterial({ color: 0xbfe0f5, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0, side: THREE.DoubleSide, depthWrite: false });
+  glass ||= softSun(new THREE.MeshPhysicalMaterial({ color: 0xbfe0f5, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0, side: THREE.DoubleSide, depthWrite: false }));
   dark ||= new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.85 });
   rubber ||= new THREE.MeshStandardMaterial({ color: 0x121316, roughness: 0.7 });
   blobMat ||= new THREE.MeshBasicMaterial({ map: shadowBlobTexture(), transparent: true, depthWrite: false, opacity: 0.85 });
@@ -45,18 +47,22 @@ function split(model, geo, paint) {
   return res;
 }
 
-// кузов без треугольников, проходящих через объём [yMin, yMax, zMin, zMax]
-function hollow(geo, [y0, y1, z0, z1]) {
+// Кузов без внутренних полок, проходящих через объём салона [yMin, yMax, zMin, zMax]; наружные поверхности (шире wide) не трогаем
+function hollow(geo, [y0, y1, z0, z1], wide) {
   const p = geo.attributes.position, idx = geo.index, keep = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (let i = 0; i < idx.count; i += 3) {
     const t = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];
-    const ys = t.map((q) => p.getY(q)), zs = t.map((q) => p.getZ(q));
-    const flat = Math.max(...ys) - Math.min(...ys) < 0.12;
-    if (flat && Math.max(...ys) > y0 && Math.min(...ys) < y1 && Math.max(...zs) > z0 && Math.min(...zs) < z1) continue;
+    a.fromBufferAttribute(p, t[0]);
+    b.fromBufferAttribute(p, t[1]);
+    c.fromBufferAttribute(p, t[2]);
+    const ys = [a.y, b.y, c.y], zs = [a.z, b.z, c.z], xs = [a.x, b.x, c.x].map(Math.abs);
+    const up = Math.abs(b.sub(a).cross(c.sub(a)).normalize().y);
+    if (up > 0.8 && Math.max(...xs) < wide && Math.max(...ys) > y0 && Math.min(...ys) < y1 && Math.max(...zs) > z0 && Math.min(...zs) < z1) continue;
     keep.push(...t);
   }
   const g = new THREE.BufferGeometry();
-  for (const a in geo.attributes) g.setAttribute(a, geo.attributes[a]);
+  for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]);
   g.setIndex(keep);
   return g;
 }
@@ -72,9 +78,9 @@ export class KitCar {
     const bodyNode = gltf.scene.getObjectByName('body');
     const off = bodyNode.position;
     const parts = split(spec.model, bodyNode.geometry, spec.paint);
-    this.base = bodyNode.material.clone();
+    this.base = softSun(bodyNode.material.clone());
     this.base.side = THREE.DoubleSide;
-    this.paint = new THREE.MeshPhysicalMaterial({ roughness: 0.4, metalness: 0.15, side: THREE.DoubleSide });
+    this.paint = softSun(new THREE.MeshPhysicalMaterial({ roughness: 0.4, metalness: 0.15, side: THREE.DoubleSide }));
     const shell = new THREE.Group();
     shell.scale.setScalar(k);
     shell.position.copy(off).multiplyScalar(k);
@@ -120,10 +126,10 @@ export class KitCar {
     const eyeY = this.seat.top - (spec.open ? 0.11 : 0.19) * k;
     this.eye = new THREE.Vector3(this.seat.x, eyeY, this.seat.z + 0.05);
 
-    // руль и панель для вида от первого лица
-    // Внутри кузова у Kenney глухие панели — из салона убираем те, что пересекают место водителя
+    // салон; для вида от первого лица руль и панель стоят чуть иначе
+    // Внутри кузова у Kenney глухие панели — убираем те, что пересекают салон
     const inside = [this.eye.y / k - off.y - 0.42, this.eye.y / k - off.y + 0.02, (this.eye.z - 0.45) / k - off.z, spec.open ? -9 : g.max.z - 0.02];
-    this.fpvGeo = [this.paintMesh, shell.children[0]].map((m) => [m, m.geometry, spec.open ? m.geometry : hollow(m.geometry, inside)]);
+    if (!spec.open) for (const m of [this.paintMesh, shell.children[0]]) m.geometry = hollow(m.geometry, inside, Math.max(-g.min.x, g.max.x) + 0.01);
     this.interior = new THREE.Group();
     const col = new THREE.Group();
     col.position.set(this.eye.x, eyeY - (spec.open ? 0.24 : 0.3), this.eye.z + (spec.open ? 0.44 : 0.5));
@@ -131,11 +137,20 @@ export class KitCar {
     this.steeringWheel = new THREE.Group();
     this.steeringWheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.024, 10, 32), rubber), new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.045, 0.025), dark), new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 16).rotateX(Math.PI / 2), dark));
     col.add(this.steeringWheel);
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(spec.open ? 0.55 : Math.min(1.5, k), 0.27, 0.3), dark);
+    const dash = (this.dash = new THREE.Mesh(new THREE.BoxGeometry(spec.open ? 0.55 : Math.min(1.5, k), 0.27, 0.3), dark));
     dash.position.set(0, eyeY - 0.36, this.eye.z + 0.74);
     this.interior.add(col, dash);
-    this.interior.visible = false;
+    if (spec.open) {
+      const s = Math.min(this.seat.s, this.seat.head / 0.45);
+      this.wheelAt = [col, col.position.clone(), new THREE.Vector3(0, this.seat.top - 0.475 * s, this.seat.z + 0.235 * s)];
+    } else {
+      const sill = (off.y + g.min.y) * k, far = Math.min(this.seat.z - 0.42, rear * k + 0.1);
+      this.cabin = buildCabin({ seat: this.seat, half: Math.min(-g.min.x, g.max.x) * k - 0.12, floor: Math.max(0.3, this.seat.top - 1.12 * k * 0.72), sill, front: front * k - 0.06, rear: spec.cabin ? this.seat.z - 0.35 : Math.max(far, this.seat.z - 0.6), single: spec.cabin });
+      this.interior.add(this.cabin.mesh);
+      this.wheelAt = [col, col.position.clone(), this.cabin.wheel];
+    }
     this.body.add(this.interior);
+    this.setInteriorView(false);
 
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(this.dims.W * 1.3, this.dims.L * 1.2), blobMat);
     blob.rotation.x = -Math.PI / 2;
@@ -146,9 +161,11 @@ export class KitCar {
   }
 
   setInteriorView(on) {
-    this.interior.visible = on;
+    const [wheel, inside, outside] = this.wheelAt;
+    wheel.position.copy(on ? inside : outside);
+    this.dash.visible = on;
+    if (this.cabin) this.cabin.mesh.visible = !on;
     this.glassMesh.visible = !on;
-    for (const [m, full, open] of this.fpvGeo) m.geometry = on ? open : full;
     this.driver?.setFpv(on);
   }
 

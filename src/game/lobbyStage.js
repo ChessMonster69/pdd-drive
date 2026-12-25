@@ -54,8 +54,11 @@ export class LobbyStage {
         this.scene.add(s.group);
         this.slots.set(p.id, s);
       }
-      s.tx = place(i) * GAP;
-      s.tz = -Math.abs(place(i)) * 0.55;
+      s.tx = p.x ?? place(i) * GAP; // x — готовое место (пары в заезде вдвоём)
+      s.tz = p.x === undefined ? -Math.abs(place(i)) * 0.55 : 0;
+      s.carX = p.x === undefined ? 0.75 : p.carX + 0.2;
+      s.noCar = !!p.noCar;
+      if (s.vis) s.vis.root.position.x = s.carX;
       if (s.x === null) {
         s.x = s.tx;
         s.group.position.set(s.tx, 0, s.tz);
@@ -109,7 +112,7 @@ export class LobbyStage {
     s.vis = vis;
     vis.setColor(s.color);
     if (s.look !== first) vis.setTune(...JSON.parse(s.look));
-    vis.root.position.set(0.75, 0, -4.2);
+    vis.root.position.set(s.carX, 0, -4.2);
     vis.root.rotation.y = 0.32;
     vis.update(0, { speed: 0, steer: 0.3, lights: 0 });
     s.group.add(vis.root);
@@ -170,13 +173,15 @@ export class LobbyStage {
     cam.lookAt(x, 0.95 - d * 0.012, 0);
     if (this.near > 0.002) { // тюнинг: подъезжаем к своей машине
       const c = this.tmp ||= new THREE.Vector3(), t = this.turner, dd = 10.5 * t.zoom;
-      c.set(0.75 - 0.9, 0.9 + dd * (0.16 + t.tilt * 0.8), -4.2 + dd);
+      const mx = own?.x + own?.carX || 0.75;
+      c.set(mx - 0.9, 0.9 + dd * (0.16 + t.tilt * 0.8), -4.2 + dd);
       cam.position.lerp(c, this.near);
-      cam.lookAt(THREE.MathUtils.lerp(x, 0.75, this.near), 0.8, THREE.MathUtils.lerp(0, -4.2, this.near));
+      cam.lookAt(THREE.MathUtils.lerp(x, mx, this.near), 0.8, THREE.MathUtils.lerp(0, -4.2, this.near));
     }
     for (const [id, s] of this.slots) {
       if (s.fig) s.fig.root.visible = this.near < 0.35;
       s.ring.visible = this.near < 0.35;
+      if (s.vis) s.vis.root.visible = !s.noCar;
       s.group.visible = id === this.mine || this.near < 0.35;
     }
     cam.updateMatrixWorld();

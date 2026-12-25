@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { plateTexture, checkerTexture, shadowBlobTexture } from './textures.js';
+import { buildCabin } from './cabin.js';
+import { softSun } from './glare.js';
 
 export const BODY_TYPES = {
   hatch: { L: 3.95, W: 1.76, H: 1.5, wb: 2.5, r: 0.31, zb: 0.16, belt: 0.93, hoodF: 0.8, rearH: 0.98, hoodLen: 0.95, wsRun: 0.7, roofLen: 1.45, rwRun: 0.42, pillars: [0.05] },
@@ -20,9 +22,9 @@ let shared = null;
 function sharedMats() {
   if (shared) return shared;
   shared = {
-    glass: new THREE.MeshPhysicalMaterial({ color: 0x0e151c, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.72, envMapIntensity: 1.6, side: THREE.DoubleSide }),
+    glass: softSun(new THREE.MeshPhysicalMaterial({ color: 0x0e151c, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.72, envMapIntensity: 1.6, side: THREE.DoubleSide })),
     trim: new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.7, metalness: 0.1 }),
-    clearGlass: new THREE.MeshPhysicalMaterial({ color: 0x1a242c, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.26, envMapIntensity: 1.2, side: THREE.DoubleSide, depthWrite: false }),
+    clearGlass: softSun(new THREE.MeshPhysicalMaterial({ color: 0x1a242c, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.26, envMapIntensity: 1.2, side: THREE.DoubleSide, depthWrite: false })),
     chrome: new THREE.MeshStandardMaterial({ color: 0xdfe3e8, roughness: 0.12, metalness: 1 }),
     tire: new THREE.MeshStandardMaterial({ color: 0x18181a, roughness: 0.92 }),
     rim: new THREE.MeshStandardMaterial({ color: 0xb8bec6, roughness: 0.22, metalness: 0.9 }),
@@ -115,6 +117,31 @@ function extrudeProfile(points, depth, bevel) {
   return geo;
 }
 
+// вырезаем верх кузова между точками профиля a и b, оставляя полосы по краям
+function openTop(geo, a, b, x1, x0) {
+  const p = geo.attributes.position, pos = [], top = Math.min(a[1], b[1]) + 0.02;
+  for (let i = 0; i < p.count; i += 3) {
+    const v = [0, 1, 2].map((k) => [p.getX(i + k), p.getY(i + k), p.getZ(i + k)]);
+    const zs = v.map((q) => q[2]);
+    const cut = v.every((q) => q[1] > top && q[2] > a[0] - 0.12 && q[2] < b[0] + 0.12) && Math.max(...zs) - Math.min(...zs) > (b[0] - a[0]) * 0.7 && Math.max(...v.map((q) => q[0])) - Math.min(...v.map((q) => q[0])) > x1;
+    if (!cut) pos.push(...v.flat());
+  }
+  const off = 0.048, y = (z) => a[1] + ((b[1] - a[1]) * (z - a[0])) / (b[0] - a[0]) + off;
+  const z0 = a[0] - 0.03, z1 = b[0] + 0.03;
+  const strip = (xa, xb, za, zb) => {
+    const q = [[xa, y(za), za], [xa, y(zb), zb], [xb, y(zb), zb], [xb, y(za), za]];
+    pos.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
+  };
+  strip(-x1, -x0, z0, z1);
+  strip(x0, x1, z0, z1);
+  strip(-x0, x0, z0, z0 + 0.1);
+  strip(-x0, x0, z1 - 0.1, z1);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 function quad(a, b, c, d) {
   const g = new THREE.BufferGeometry();
   const pos = new Float32Array([...a, ...b, ...c, ...a, ...c, ...d]);
@@ -166,6 +193,8 @@ function buildGeometry(typeId) {
   arch(uF);
   arch(uR);
   const lowerGeo = extrudeProfile(lower, W - 0.12, 0.06);
+  // тот же кузов с проёмом под стёклами: видно салон
+  const openLowerGeo = openTop(lowerGeo, lower[4], lower[5], (W - 0.12) / 2, (W - 0.2) / 2 - 0.09);
 
   // ---- кабина ----
   const Wc = W - 0.2;
@@ -329,7 +358,7 @@ function buildGeometry(typeId) {
   linerGeo.rotateZ(Math.PI / 2);
 
   const res = {
-    T, lowerGeo, cabGeo, openCabGeo, glassGeo, trimGeo, mirrorGeo, chromeGeo, headGeo, tailGeo, turnLGeo, turnRGeo,
+    T, lowerGeo, openLowerGeo, cabGeo, openCabGeo, glassGeo, trimGeo, mirrorGeo, chromeGeo, headGeo, tailGeo, turnLGeo, turnRGeo,
     tireGeo, rimGeo, discGeo, linerGeo,
     wheelPos: [
       [W / 2 - tw / 2 - 0.04, r, uF, true],
@@ -344,14 +373,14 @@ function buildGeometry(typeId) {
 }
 
 export function makePaint(color) {
-  return new THREE.MeshPhysicalMaterial({
+  return softSun(new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(color),
     metalness: 0.55,
     roughness: 0.32,
     clearcoat: 1,
     clearcoatRoughness: 0.06,
     envMapIntensity: 1.25,
-  });
+  }));
 }
 
 function lightMat(color, emissive) {
@@ -383,7 +412,7 @@ export class CarVisual {
       parent.add(m);
       return m;
     };
-    this.lowerMesh = add(G.lowerGeo, this.paint);
+    this.lowerMesh = add(seeThrough ? G.openLowerGeo : G.lowerGeo, this.paint);
     this.cabMesh = add(seeThrough ? G.openCabGeo : G.cabGeo, this.paint);
     this.glassMesh = add(G.glassGeo, seeThrough ? S.clearGlass : S.glass, this.body, false);
     add(G.trimGeo, S.trim);
@@ -477,10 +506,11 @@ export class CarVisual {
   buildInterior() {
     const S = sharedMats();
     const G = this.G, T = this.T;
-    const g = new THREE.Group();
+    const g = new THREE.Group(), own = (this.fpvOnly = new THREE.Group()); // own — то, что нужно только при взгляде из салона
+    g.add(own);
     const m = (geo, mat = S.interior) => {
       const mesh = new THREE.Mesh(geo, mat);
-      g.add(mesh);
+      own.add(mesh);
       return mesh;
     };
     const dashZ = G.wsBase - 0.3;
@@ -521,14 +551,22 @@ export class CarVisual {
     const gaugeMat = new THREE.MeshStandardMaterial({ color: 0x061018, emissive: 0x2aa8ff, emissiveIntensity: 0.6 });
     const gauge = new THREE.Mesh(box(0.34, 0.08, 0.01, 0.37, T.belt + 0.14, dashZ - 0.28), gaugeMat);
     gauge.rotation.x = -0.4;
-    g.add(gauge);
+    own.add(gauge);
+    this.cabin = buildCabin({ seat: this.seat, half: G.Wc / 2 - 0.1, floor: T.zb + 0.1, sill: T.belt + 0.02, front: G.wsBase - 0.06, rear: Math.max(G.rwBase + 0.14, -G.hl + 0.35), bench: this.seat.z - Math.max(G.rwBase, -G.hl + 0.3) > 1.15 ? this.seat.z - 0.82 : 0 });
+    g.add(this.cabin.mesh);
+    this.wheelAt = [wheel, wheel.position.clone(), this.cabin.wheel];
     this.interior = g;
-    g.visible = false;
     this.body.add(g);
+    this.setInteriorView(false);
   }
 
   setInteriorView(on) {
-    if (this.interior) this.interior.visible = on;
+    if (this.interior) {
+      this.fpvOnly.visible = on;
+      this.cabin.mesh.visible = !on;
+      const [wheel, inside, outside] = this.wheelAt;
+      wheel.position.copy(on ? inside : outside);
+    }
     this.driver?.setFpv(on);
     this.cabMesh.visible = !on;
     this.glassMesh.visible = !on;
@@ -565,6 +603,7 @@ export class CarVisual {
 
   dispose() {
     this.driver?.dispose();
+    this.interior?.traverse((o) => o.isMesh && o.geometry.dispose());
     this.paint.dispose();
     this.head.dispose();
     this.tail.dispose();

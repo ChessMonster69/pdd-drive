@@ -57,23 +57,26 @@ export class Podium {
       flag.scale.setScalar(w);
       own.add(flag, pole);
     }
-    const fig = await createFigure(c.char, 'idle').catch((e) => console.error(e));
-    if (!fig) return;
-    if (this.places[i] !== slot) return freeFigure(fig.root);
-    fig.root.scale.setScalar(2.7);
-    fig.root.position.set(st.x, y, 0.15);
-    own.add(fig.root);
-    slot.fig = fig;
-    if (i === 0) fig.emote(2, true);
+    // в заезде вдвоём на ступеньке стоят оба
+    const chars = c.chars || [c.char], figs = await Promise.all(chars.map((id) => createFigure(id, 'idle').catch((e) => console.error(e))));
+    if (this.places[i] !== slot) return figs.forEach((f) => f && freeFigure(f.root));
+    slot.figs = figs.filter(Boolean);
+    slot.figs.forEach((fig, k) => {
+      fig.root.scale.setScalar(chars.length > 1 ? 2.1 : 2.7);
+      fig.root.position.set(st.x + (chars.length > 1 ? (k ? -0.52 : 0.52) : 0), y, 0.15);
+      own.add(fig.root);
+      if (i === 0) fig.emote(2, true);
+    });
   }
 
   update(dt, cam, sparks) {
     this.time += dt;
     this.places.forEach((p, i) => {
-      if (!p?.fig) return;
-      p.fig.mixer.update(dt);
+      if (!p?.figs) return;
+      for (const f of p.figs) f.mixer.update(dt);
       if (i && (p.next -= dt) < 0) { // второй и третий веселятся по-своему
-        p.fig.emote(p.k++ % 2);
+        for (const f of p.figs) f.emote(p.k % 2);
+        p.k++;
         p.next = 4.5 + Math.random() * 2;
       }
     });
@@ -99,9 +102,9 @@ export class Podium {
     const p = this.places[i];
     if (!p) return;
     this.places[i] = null;
-    if (p.fig) {
-      p.own.remove(p.fig.root);
-      freeFigure(p.fig.root);
+    for (const f of p.figs || []) {
+      p.own.remove(f.root);
+      freeFigure(f.root);
     }
     p.own.removeFromParent();
     disposeGroup(p.own);

@@ -1,6 +1,7 @@
 // Блиц-игра: знаки, разметка или вопросы темы на скорость
 import { el, esc, shuffle } from '../core/utils.js';
 import { store } from '../core/save.js';
+import { count } from '../core/tasks.js';
 import { sfx } from '../core/audio.js';
 import { loadSigns, loadMarkup, loadQuestions } from '../core/data.js';
 import { registerScreen, go, screen, topbar, reward, bindSounds } from './app.js';
@@ -145,7 +146,10 @@ registerScreen('blitz', ({ id }) => {
       const factor = prog.practicePassed ? REWARDS.repeatFactor : 1;
       const coins = Math.round(Math.min(REWARDS.practiceMax, score * 6) * factor * (passed ? 1 : 0.4));
       prog.practiceBest = Math.max(prog.practiceBest || 0, score);
-      if (passed) prog.practicePassed = true;
+      if (passed) {
+        prog.practicePassed = true;
+        count('practice');
+      }
       store.save();
       if (coins) reward(coins, 'за блиц');
       passed ? sfx.success() : sfx.fail();

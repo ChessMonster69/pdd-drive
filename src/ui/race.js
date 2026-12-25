@@ -14,9 +14,17 @@ import { pickFlag } from './flags.js';
 import { flagIcon, flagName } from '../data/flags.js';
 import { emoteNames } from '../data/emotes.js';
 import { music } from '../core/music.js';
+import { icon } from './icons.js';
+import { openFriends } from './friends.js';
 import { Room, MAX, TIMES, MODES, LEVELS, LAPS, SLOT_COLORS } from '../game/room.js';
 import { LobbyStage } from '../game/lobbyStage.js';
 import { Race } from '../game/race.js';
+import { DuoRace } from '../game/duoRace.js';
+import { BRIDGE } from '../game/bridgePlan.js';
+import { DUO_CARS, DUO_MAX, ROLES, SEAT_NAMES, seatOf, teamOf } from '../data/duo.js';
+
+app.lobbyCode = () => room?.code; // чтобы звать друзей из переписки
+app.joinByCode = (code) => joinByCode(code);
 
 let room = null, stage = null, race = null, overlay = null;
 
@@ -37,23 +45,24 @@ registerScreen('race', () => {
   app.showroom.offsetX = 0;
   const r = store.s.race;
   app.showroom.setCar(raceCarById(r.car).id, r.colors[r.car] || (raceCarById(r.car).model ? null : '#d8342c'));
-  const node = screen('race-screen', [topbar('Гонки')]);
+  const node = screen('race-screen', [topbar('Играть')]);
   const body = el(`<div class="race-choice">
-    <button class="choice choice-tune" data-act="tune"><b>Тюнинг машины</b><small>Обвес, диски, неон, полосы и настройка — бесплатно</small></button>
-    <button class="choice glass" data-act="bots"><b>Против ботов</b><small>От 1 до 5 соперников</small></button>
-    <button class="choice glass" data-act="friends"><b>Лобби с друзьями</b><small>До ${MAX} участников, свободные места займут боты</small></button>
-    <div class="choice glass"><b>Войти по коду</b>
-      <form class="join"><input maxlength="${CODE_LEN}" placeholder="Код" autocomplete="off" spellcheck="false"><button class="btn btn-primary">Войти</button></form></div>
+    <button class="choice main" data-act="bots">${icon('bot')}<b>Против ботов</b><small>5 карт, от 1 до 5 соперников</small></button>
+    <button class="choice" data-act="friends">${icon('friends')}<b>Гонка с друзьями</b><small>До ${MAX} участников, свободные места займут боты</small></button>
+    <button class="choice" data-act="duo">${icon('duo')}<b>Вдвоём в машине</b><small>Один рулит, другой жмёт педали, а мост рушится</small></button>
+    <button class="choice" data-act="free">${icon('road')}<b>Свободная езда</b><small>Улицы Москвы и Чебоксар по правилам</small></button>
+    <div class="choice code">${icon('key')}<b>Войти по коду</b>
+      <form class="join"><input maxlength="${CODE_LEN}" placeholder="Код лобби" aria-label="Код лобби" autocomplete="off" spellcheck="false"><button class="btn btn-primary">Войти</button></form></div>
   </div>`);
   node.appendChild(body);
-  body.querySelector('[data-act="tune"]').onclick = () => go('tuning');
+  body.querySelector('[data-act="free"]').onclick = () => go('freeride');
   body.querySelector('[data-act="bots"]').onclick = () => enter(Room.local(3));
-  body.querySelector('[data-act="friends"]').onclick = async () => {
+  const online = async (mode) => {
     const ld = loadingOverlay('Создаём лобби…');
-    const r2 = Room.local(0);
+    const r2 = Room.local(0, mode);
     try {
       await r2.openOnline();
-      r2.setCfg({ humans: 4 });
+      r2.setCfg(mode === 'duo' ? { bots: 2 } : { humans: 4 }); // вдвоём веселее с соперниками, их можно убрать
       enter(r2);
     } catch (e) {
       r2.close();
@@ -61,6 +70,8 @@ registerScreen('race', () => {
     }
     ld.close();
   };
+  body.querySelector('[data-act="friends"]').onclick = () => online();
+  body.querySelector('[data-act="duo"]').onclick = () => online('duo');
   body.querySelector('form').onsubmit = (e) => {
     e.preventDefault();
     joinByCode(body.querySelector('input').value);
@@ -129,6 +140,18 @@ registerScreen('lobby', () => {
   const step = (list, id, d) => list[(list.findIndex((x) => x.id === id) + d + list.length) % list.length].id;
   // я — в центре, дальше остальные, затем свободные места для друзей
   const slots = () => {
+    if (r.duo) { // экипажи стоят парами; машина одна на двоих и видна у того, кто на педалях
+      const all = r.players.map((p) => ({ ...p, tint: r.color(p.id) }));
+      for (let i = 0; i < r.cfg.humans; i++) if (!all.some((p) => p.spot === i)) all.push({ id: 'e' + i, empty: true, spot: i, tint: SLOT_COLORS[i] });
+      const two = all.some((p) => p.spot > 1), pick = r.cfg.roles === 'pick';
+      for (const p of all) {
+        const mid = two ? (teamOf(p.spot) ? 2.7 : -2.7) : 0;
+        p.x = mid + (p.spot % 2 ? 1.15 : -1.15);
+        p.noCar = pick && seatOf(p.spot) === 'wheel';
+        p.carX = pick ? mid - p.x : 0;
+      }
+      return all.sort((a, b) => (b.id === r.myId) - (a.id === r.myId));
+    }
     const others = r.players.filter((p) => p.id !== r.myId);
     const empty = Math.max(0, Math.min(MAX - r.players.length, r.cfg.humans - r.humans.length));
     return [r.me, ...others].map((p) => ({ ...p, tint: r.color(p.id) }))
@@ -140,8 +163,8 @@ registerScreen('lobby', () => {
     stage.set(list);
     tags.innerHTML = list.map((p) => (p.empty
       ? `<button class="tag empty" data-id="${p.id}">＋<small>Ждём друга</small></button>`
-      : `<div class="tag ${p.id === r.myId ? 'mine' : ''}" data-id="${esc(p.id)}" style="--t:${p.tint}"><b>${p.bot && r.isHost ? `<button class="tag-flag" title="Сменить флаг бота">${flagIcon(p.flag) || '<i class="flag none"></i>'}</button>` : flagIcon(p.flag)}<span>${esc(p.name)}</span></b>
-        <small>${esc(raceCarById(p.car).name)}</small><em class="${p.ready ? 'ok' : ''}">${p.bot ? 'Бот' : p.id === 'host' ? 'Хозяин' : p.ready ? 'Готов' : 'Не готов'}</em></div>`)).join('');
+      : `<div class="tag ${p.id === r.myId ? 'mine' : ''}" data-id="${esc(p.id)}" style="--t:${p.tint}"><b>${p.noCar ? '' : p.bot && r.isHost ? `<button class="tag-flag" title="Сменить флаг бота">${flagIcon(p.flag) || '<i class="flag none"></i>'}</button>` : flagIcon(p.flag)}<span>${esc(p.name)}</span></b>
+        <small>${r.duo && r.cfg.roles === 'pick' ? `${SEAT_NAMES[seatOf(p.spot)]}${p.noCar ? '' : ' · ' + esc(raceCarById(p.car).name)}` : esc(raceCarById(p.car).name)}</small><em class="${p.ready ? 'ok' : ''}">${p.bot ? 'Бот' : p.id === 'host' ? 'Хозяин' : p.ready ? 'Готов' : 'Не готов'}</em></div>`)).join('');
     tags.querySelectorAll('.empty').forEach((b) => (b.onclick = () => (r.code ? copy(r.code, 'Код скопирован — отправьте его другу') : invite())));
     const mine = tags.querySelector('.mine');
     if (mine) mine.onclick = () => r.emote(Math.random() < 0.5 ? 0 : 1);
@@ -163,12 +186,13 @@ registerScreen('lobby', () => {
   const local = /^(localhost|127\.|\[::1\])/.test(location.host);
   const drawCode = () => {
     code.innerHTML = r.code
-      ? `<small>Код лобби</small><b class="room-code">${r.code}</b><button class="btn" data-act="copy">Скопировать код</button>${local ? '' : '<button class="btn" data-act="link">Скопировать ссылку</button>'}`
+      ? `<small>Код лобби</small><b class="room-code">${r.code}</b><button class="btn" data-act="copy">Скопировать код</button>${local ? '' : '<button class="btn" data-act="link">Скопировать ссылку</button>'}<button class="btn btn-go" data-act="fr">${icon('friends')}Позвать друга</button>`
       : '<button class="btn" data-act="invite">Пригласить друзей</button>';
     const on = (a, fn) => { const b = code.querySelector(`[data-act="${a}"]`); if (b) b.onclick = fn; };
     on('copy', () => copy(r.code, 'Код скопирован'));
     on('link', () => copy(`${location.origin}${location.pathname}#lobby=${r.code}`, 'Ссылка скопирована — друг откроет её и сразу попадёт сюда'));
     on('invite', invite);
+    on('fr', openFriends);
     bindSounds(code);
   };
   const invite = async () => {
@@ -177,11 +201,39 @@ registerScreen('lobby', () => {
     ld.close();
   };
 
+  // настройки заезда вдвоём
+  const drawDuo = (c, off, seg) => {
+    const seatBtn = (i) => {
+      const p = r.players.find((q) => q.spot === i), free = i < c.humans, name = p ? p.name : free ? 'Свободно' : '—';
+      return `<button data-spot="${i}" class="${p?.id === r.myId ? 'on' : ''}" ${!free || c.roles === 'random' ? 'disabled' : ''}><small>${SEAT_NAMES[seatOf(i)]}</small><b>${esc(name)}</b></button>`;
+    };
+    const two = c.humans > 2 || c.bots > 0, B = BRIDGE[c.level];
+    side.innerHTML = `<h3>Экипажи</h3><div class="crews">${[0, 1].slice(0, two ? 2 : 1).map((k) => `<div class="crew"><span>Машина ${k + 1}</span>${seatBtn(k * 2)}${seatBtn(k * 2 + 1)}</div>`).join('')}</div>
+      <p class="muted">${c.roles === 'random' ? 'Кто рулит, а кто на педалях — решит случай на старте' : 'Нажмите на место, чтобы пересесть. Машину, номер и флаг выбирает тот, кто на педалях'}</p>
+      <h3>Роли</h3>${seg('roles', Object.entries(ROLES))}
+      <h3>Мост</h3>${seg('level', Object.entries(BRIDGE).map(([k, b]) => [k, b.name]))}
+      <p class="muted">${{ easy: 'Плавные повороты, препятствий немного', normal: 'Повороты круче, плиты чаще падают прямо перед машиной', hard: 'Крутые повороты и больше провалов' }[c.level]}. Обрушение идёт со скоростью ${Math.round(B.front * 3.6)} км/ч</p>
+      <h3>Время суток</h3>${seg('time', Object.entries(TIMES))}
+      <h3>Игроков</h3>${seg('humans', [[2, 'Двое'], [DUO_MAX, 'Четверо']])}
+      ${c.humans > 2 ? '' : `<h3>Соперники</h3>${seg('bots', [[0, 'Нет'], [2, 'Два бота']])}${c.bots && r.isHost ? '<button class="btn btn-ghost" data-act="shuffle">Другие боты</button>' : ''}`}
+      <h3>Режим</h3>${seg('mode', Object.entries(MODES))}
+      ${r.isHost ? '' : '<p class="muted">Настройки меняет хозяин лобби, место выбираете вы</p>'}`;
+    side.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => {
+      const k = b.parentElement.dataset.key;
+      r.setCfg({ [k]: k === 'humans' || k === 'bots' ? +b.dataset.v : b.dataset.v });
+    }));
+    side.querySelectorAll('[data-spot]').forEach((b) => (b.onclick = () => r.sit(+b.dataset.spot)));
+    const sh = side.querySelector('[data-act="shuffle"]');
+    if (sh) sh.onclick = () => r.shuffleBots();
+    bindSounds(side);
+  };
+
   const drawSide = () => {
     const c = r.cfg, off = r.isHost ? '' : 'disabled';
     const seg = (key, items) => `<div class="seg" data-key="${key}">${items.map(([v, n]) => `<button data-v="${v}" class="${String(c[key]) === String(v) ? 'on' : ''}" ${off}>${n}</button>`).join('')}</div>`;
     const stepper = (key, label, lo, hi) => `<div class="stepper"><span>${label}</span><button class="btn-icon" data-step="${key}" data-d="-1" ${off || (c[key] <= lo ? 'disabled' : '')}>−</button><b>${c[key]}</b><button class="btn-icon" data-step="${key}" data-d="1" ${off || (c[key] >= hi ? 'disabled' : '')}>+</button></div>`;
     const maps = [...MAPS, { id: 'random', name: 'Случайная' }];
+    if (r.duo) return drawDuo(c, off, seg);
     side.innerHTML = `<h3>Карта</h3><div class="maps">${maps.map((m) => `<button data-map="${m.id}" class="${c.place === m.id ? 'on' : ''}" ${off} title="${esc(m.note || 'Карту выберет случай')}">${m.id === 'random' ? '<i>?</i>' : `<svg viewBox="0 0 100 64"><path data-path="${m.id}"/></svg>`}<span>${esc(m.name)}</span></button>`).join('')}</div>
       <h3>Время суток</h3>${seg('time', Object.entries(TIMES))}
       <h3>Режим</h3>${seg('mode', Object.entries(MODES))}
@@ -196,6 +248,7 @@ registerScreen('lobby', () => {
     side.querySelectorAll('[data-map]').forEach((b) => (b.onclick = () => r.setCfg({ place: b.dataset.map })));
     side.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => {
       const k = b.parentElement.dataset.key;
+      if (b.dataset.v === 'duo' && r.humans.length > DUO_MAX) return toast('В заезде вдвоём не больше четырёх игроков', 'warn');
       r.setCfg({ [k]: k === 'laps' ? +b.dataset.v : b.dataset.v });
     }));
     side.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => r.setCfg({ [b.dataset.step]: r.cfg[b.dataset.step] + +b.dataset.d })));
@@ -217,15 +270,16 @@ registerScreen('lobby', () => {
     const me = r.me, car = raceCarById(me.car);
     const typing = bar.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
     if (typing || hold) return; // не сбиваем ввод ника и щелчок сразу после него
+    const own = r.choosesCar, mate = r.duo && !own ? r.mate(me) : null;
     bar.innerHTML = `
-      <div class="nick"><small>Флаг и никнейм</small><div><button class="flag-btn" data-act="flag" title="${esc(flagName(me.flag))} — сменить флаг">${flagIcon(me.flag) || '<i class="flag none"></i>'}</button><input maxlength="16" value="${esc(me.name)}" aria-label="Никнейм" spellcheck="false" autocomplete="off"></div></div>
+      <div class="nick"><small>${own ? 'Флаг и никнейм' : 'Никнейм'}</small><div>${own ? `<button class="flag-btn" data-act="flag" title="${esc(flagName(me.flag))} — сменить флаг">${flagIcon(me.flag) || '<i class="flag none"></i>'}</button>` : ''}<input maxlength="16" value="${esc(me.name)}" aria-label="Никнейм" spellcheck="false" autocomplete="off"></div></div>
       <div class="pick"><button class="btn-icon" data-char="-1">‹</button><div class="pick-mid"><img src="${characterImage(me.char)}" alt=""><b>${esc(characterById(me.char).name)}</b></div><button class="btn-icon" data-char="1">›</button></div>
-      <div class="pick wide"><button class="btn-icon" data-car="-1">‹</button><div class="pick-mid"><small>${esc(car.cls)}</small><b>${esc(car.name)}</b><small>${car.maxSpeed} км/ч · ${car.accel100} с до сотни</small></div><button class="btn-icon" data-car="1">›</button></div>
+      ${own ? `<div class="pick wide"><button class="btn-icon" data-car="-1">‹</button><div class="pick-mid"><small>${esc(car.cls)}</small><b>${esc(car.name)}</b><small>${r.duo ? 'Места впереди: 2' : `${car.maxSpeed} км/ч · ${car.accel100} с до сотни`}</small></div><button class="btn-icon" data-car="1">›</button></div>
       <button class="btn tune-btn ${tuned ? 'on' : ''}" data-act="tune">Тюнинг</button>
-      <div class="paints">${car.model && !car.paint ? '<small class="muted">Эту машину нельзя перекрасить</small>' : `${car.model ? `<button class="paint factory ${me.color ? '' : 'on'}" data-c="" title="Заводской"></button>` : ''}${PAINTS.map((p) => `<button class="paint ${me.color === p.c ? 'on' : ''}" data-c="${p.c}" title="${esc(p.n)}" style="--c:${p.c}"></button>`).join('')}`}</div>
+      <div class="paints">${car.model && !car.paint ? '<small class="muted">Эту машину нельзя перекрасить</small>' : `${car.model ? `<button class="paint factory ${me.color ? '' : 'on'}" data-c="" title="Заводской"></button>` : ''}${PAINTS.map((p) => `<button class="paint ${me.color === p.c ? 'on' : ''}" data-c="${p.c}" title="${esc(p.n)}" style="--c:${p.c}"></button>`).join('')}`}</div>` : `<div class="mate-note"><b>Вы за рулём</b><small>${mate ? `Машину, номер и флаг выбирает ${esc(mate.name)}` : 'Машину, номер и флаг выберет напарник на педалях'}</small></div>`}
       ${r.isHost ? '<button class="btn btn-primary btn-lg go" data-act="start">Старт!</button>' : `<button class="btn btn-lg go ${me.ready ? '' : 'btn-primary'}" data-act="ready">${me.ready ? 'Не готов' : 'Готов!'}</button>`}`;
     const nick = bar.querySelector('.nick input');
-    nick.onkeydown = (e) => e.key === 'Enter' && nick.blur();
+    nick.onkeydown = (e) => { if (e.key === 'Enter') nick.blur(); };
     nick.onblur = () => {
       if (nick.value === me.name || hold) return;
       // панель перерисуем, когда мышь отпустят: иначе нажатая кнопка исчезнет из-под курсора
@@ -240,13 +294,14 @@ registerScreen('lobby', () => {
       if (r.me) r.setMe({ name: nick.value });
     };
     bar.querySelectorAll('[data-char]').forEach((b) => (b.onclick = () => r.setMe({ char: step(CHARACTERS, me.char, +b.dataset.char) })));
-    bar.querySelectorAll('[data-car]').forEach((b) => (b.onclick = () => r.setMe({ car: step(RACE_CARS, me.car, +b.dataset.car) })));
+    bar.querySelectorAll('[data-car]').forEach((b) => (b.onclick = () => r.setMe({ car: step(r.duo ? DUO_CARS : RACE_CARS, me.car, +b.dataset.car) })));
     bar.querySelectorAll('.paint').forEach((b) => (b.onclick = () => r.setMe({ color: b.dataset.c || null })));
     const on = (a, fn) => { const b = bar.querySelector(`[data-act="${a}"]`); if (b) b.onclick = fn; };
     on('flag', () => pickFlag(me.flag, (flag) => { r.setMe({ flag }); if (tuned) { tuned = 'new'; draw(); } }));
     on('tune', () => { tuned = tuned ? null : 'new'; draw(); });
     on('ready', () => r.setMe({ ready: !me.ready }));
     on('start', async () => {
+      if (r.blocker) return toast(r.blocker, 'warn', 4000);
       if (!r.allReady && !(await modal('<h3>Не все готовы</h3><p>Начать, не дожидаясь остальных?</p>', [{ text: 'Подождать', value: false }, { text: 'Начать', value: true, cls: 'btn-primary' }]))) return;
       if (room === r && r.phase === 'lobby') r.start();
     });
@@ -255,6 +310,7 @@ registerScreen('lobby', () => {
 
   const draw = () => {
     if (!r.me) return;
+    if (!r.choosesCar) tuned = null;
     drawTags();
     drawCode();
     drawSide();
@@ -306,8 +362,8 @@ async function startRace() {
   app.showroom.deactivate();
   app.show3d = false;
   const place = mapById((r.play || r.cfg).place);
-  ld.set(`${place.name}…`);
-  const me = (race = new Race(app.engine, app.input, r, {
+  if (!r.duo) ld.set(`${place.name}…`);
+  const me = (race = new (r.duo ? DuoRace : Race)(app.engine, app.input, r, {
     onLobby: () => r.backToLobby(),
     onLeave: () => { leaveRoom(); endRace('race'); },
   }));
